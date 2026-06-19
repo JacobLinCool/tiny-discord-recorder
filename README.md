@@ -76,7 +76,9 @@ Unified error envelope: `{"error":{"status":<int>,"code":"<str>","message":"<str
 
 ### Web control panel
 
-Open <http://127.0.0.1:7700/> in a browser for a self-contained UI that drives the API (join/leave, live state, track list) and plays any speaker's stream in-browser. Enter the API token once; it is kept only in the browser. Because an `<audio>` element cannot send an `Authorization` header, playback passes the token to the stream endpoint as a `?token=` query parameter (accepted there only; control endpoints stay header-only, and the query string is never logged). Chained streams across speaker epoch changes play most reliably in Firefox.
+Open <http://127.0.0.1:7700/> in a browser for a self-contained UI that drives the API (join/leave, live state at 1 s refresh, track list) and plays any speaker's stream in-browser. Enter the API token once; it is kept only in the browser and sent as `Authorization: Bearer`.
+
+In-browser playback uses **WebCodecs** for low latency: the page `fetch`es the stream, demuxes the Ogg pages, decodes Opus with `AudioDecoder`, and feeds an `AudioWorklet` ring buffer that holds a small (~150 ms) jitter buffer and drops to stay near the live edge — typically well under a second end-to-end. The decoder auto-recovers from the occasional undecodable packet without stopping playback. Browsers without WebCodecs (`AudioDecoder` / `AudioWorklet`) fall back to a plain `<audio>` element; since that cannot send an `Authorization` header, the fallback passes the token to the stream endpoint as a `?token=` query parameter (accepted on that endpoint only; control endpoints stay header-only, and the query string is never logged).
 
 ### Quick start (synthetic, no Discord)
 

@@ -61,7 +61,7 @@
       <div class="field"><label for="token">API token (Bearer)</label><input id="token" type="password" placeholder="RECORDER_API_TOKEN" autocomplete="off" /></div>
       <div style="align-self:flex-end"><button id="save">Save</button></div>
     </div>
-    <div class="hint">The token is kept only in this browser (localStorage) and sent as <code>Authorization: Bearer</code>. Audio playback appends it as a <code>?token=</code> query parameter because <code>&lt;audio&gt;</code> cannot send headers.</div>
+    <div class="hint">The token is kept only in this browser (localStorage) and sent as <code>Authorization: Bearer</code>. The <code>&lt;audio&gt;</code> fallback (used only when WebCodecs is unavailable) cannot send headers, so it passes the token as a <code>?token=</code> query parameter instead.</div>
   </section>
 
   <section class="panel">
@@ -395,7 +395,9 @@ async function startWebCodecsPlayer(trackId, name, token) {
     tsUs += 20000; // Discord voice = 20 ms/packet
   };
 
-  const res = await fetch(`/v1/tracks/${encodeURIComponent(trackId)}/stream?token=${encodeURIComponent(token)}`, { signal: ctrl.signal });
+  // The WebCodecs path uses fetch, so it authenticates with the header (no
+  // token in the URL); only the headerless `<audio>` fallback needs ?token=.
+  const res = await fetch(`/v1/tracks/${encodeURIComponent(trackId)}/stream`, { signal: ctrl.signal, headers: { "Authorization": "Bearer " + token } });
   if (!res.ok || !res.body) { stopPlayer(); log("stream failed: " + res.status, "err"); return; }
   $("nowplaying").textContent = `Playing track ${trackId} — ${name}`;
   log(`streaming track ${trackId} (WebCodecs, low-latency)`);
