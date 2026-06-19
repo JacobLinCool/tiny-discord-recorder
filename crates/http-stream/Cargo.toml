@@ -1,0 +1,21 @@
+[package]
+name = "http-stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Hand-rolled HTTP/1.1 over tokio TCP. No hyper/axum: we need byte-level control
+# of bounded reads and chunked flushing, and a small dependency tree for the
+# memory budget. Binds 127.0.0.1 by default; no TLS on the API surface.
+[dependencies]
+recorder-core = { workspace = true }
+tokio = { workspace = true, features = ["rt", "net", "io-util", "macros", "time", "sync"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "net", "io-util", "macros", "time", "sync", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"

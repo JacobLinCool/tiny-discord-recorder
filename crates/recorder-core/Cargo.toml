@@ -1,0 +1,15 @@
+[package]
+name = "recorder-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Pure data-plane + bounded collections. The only dependency is serde for the
+# state/track DTOs the HTTP layer serialises; no async, no I/O here so the whole
+# resource model is unit-testable and auditable for the memory budget.
+[dependencies]
+serde = { workspace = true }
+
+[lints.rust]
+unsafe_code = "forbid"

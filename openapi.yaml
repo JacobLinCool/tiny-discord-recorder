@@ -1,0 +1,518 @@
+openapi: 3.1.0
+info:
+  title: Discord Voice Recorder API
+  version: 0.1.0
+  description: >-
+    HTTP control and streaming API for a Discord voice recorder. The bot joins a
+    single voice channel at a time and exposes one live Ogg/Opus stream per
+    speaker. Audio is captured as per-speaker Opus tracks with no mixing and no
+    transcoding. Obtaining consent from, and providing notification of recording
+    to, all participants is the legal responsibility of the deployer.
+
+servers:
+  - url: http://127.0.0.1:7700
+    description: Default local bind address.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /:
+    get:
+      operationId: getUi
+      summary: Control panel (web UI)
+      description: >-
+        Serves a self-contained HTML control panel for the API and in-browser
+        per-speaker audio playback. The page carries no secrets; it prompts for
+        the API token and supplies it on each API call. Also served at `/ui`.
+      security: []
+      responses:
+        "200":
+          description: The control-panel HTML page.
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness probe
+      description: Unauthenticated liveness check.
+      security: []
+      responses:
+        "200":
+          description: Service is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /v1/join:
+    post:
+      operationId: join
+      summary: Join a voice channel
+      description: >-
+        Join the given guild voice channel and start a recording session. The
+        operation is idempotent for the channel the bot is already in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinRequest"
+      responses:
+        "201":
+          description: A new recording session was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinCreated"
+        "200":
+          description: Already connected to this same channel (idempotent no-op).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinAlready"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The requested guild/channel is not in the allowlist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Already connected to a different guild/channel.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/leave:
+    delete:
+      operationId: leave
+      summary: Leave the current voice channel
+      description: Stop the active session and disconnect from the voice channel.
+      responses:
+        "200":
+          description: The bot left the voice channel.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: No active session to leave.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/state:
+    get:
+      operationId: getState
+      summary: Get recorder state
+      description: Return connection status, counters, latency and memory metrics.
+      responses:
+        "200":
+          description: Current recorder state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/State"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/tracks:
+    get:
+      operationId: listTracks
+      summary: List active tracks
+      description: List all currently active per-speaker tracks.
+      responses:
+        "200":
+          description: The list of active tracks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/tracks/{track_id}:
+    get:
+      operationId: getTrack
+      summary: Get a track
+      description: Return metadata for a single track.
+      parameters:
+        - $ref: "#/components/parameters/TrackId"
+      responses:
+        "200":
+          description: The requested track.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/tracks/{track_id}/stream:
+    get:
+      operationId: streamTrack
+      summary: Stream a track
+      description: >-
+        Open a live Ogg/Opus byte stream for the given track. The response is
+        chunked and continues until the track ends or the client disconnects.
+      parameters:
+        - $ref: "#/components/parameters/TrackId"
+        - name: token
+          in: query
+          required: false
+          description: >-
+            The API bearer token, accepted here as an alternative to the
+            Authorization header so that a browser `<audio>` element — which
+            cannot set request headers — can play the stream. Accepted on this
+            endpoint only; all control endpoints require the header. The query
+            string is never logged.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Live Ogg/Opus stream.
+          headers:
+            Transfer-Encoding:
+              description: Always "chunked" for the live stream.
+              schema:
+                type: string
+                const: chunked
+          content:
+            audio/ogg; codecs=opus:
+              schema:
+                type: string
+                format: octet-stream
+                description: Raw Ogg/Opus bytes.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          description: The streaming-client cap has been reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Static API token supplied as an HTTP Bearer credential.
+
+  parameters:
+    TrackId:
+      name: track_id
+      in: path
+      required: true
+      description: The track identifier.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: The request body was malformed or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The requested track does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Snowflake:
+      description: A Discord snowflake id, accepted as a string or a number.
+      oneOf:
+        - type: string
+        - type: integer
+      examples:
+        - "123456789012345678"
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+      additionalProperties: false
+
+    JoinRequest:
+      type: object
+      required: [guild_id, channel_id]
+      properties:
+        guild_id:
+          $ref: "#/components/schemas/Snowflake"
+        channel_id:
+          $ref: "#/components/schemas/Snowflake"
+      additionalProperties: false
+
+    JoinCreated:
+      type: object
+      required: [joined, guild_id, channel_id]
+      properties:
+        joined:
+          type: boolean
+          const: true
+        guild_id:
+          type: string
+        channel_id:
+          type: string
+      additionalProperties: false
+
+    JoinAlready:
+      type: object
+      required: [joined, already, guild_id, channel_id]
+      properties:
+        joined:
+          type: boolean
+          const: true
+        already:
+          type: boolean
+          const: true
+        guild_id:
+          type: string
+        channel_id:
+          type: string
+      additionalProperties: false
+
+    LeaveResult:
+      type: object
+      required: [left]
+      properties:
+        left:
+          type: boolean
+          const: true
+      additionalProperties: false
+
+    Drops:
+      type: object
+      description: Counters for dropped or refused data.
+      required:
+        - track_ring_full
+        - client_ring_full
+        - no_track_slot
+        - malformed
+        - clients_refused
+        - decrypt_failures
+      properties:
+        track_ring_full:
+          type: integer
+        client_ring_full:
+          type: integer
+        no_track_slot:
+          type: integer
+        malformed:
+          type: integer
+        clients_refused:
+          type: integer
+        decrypt_failures:
+          type: integer
+      additionalProperties: false
+
+    Latency:
+      type: object
+      description: Pipeline latency statistics in milliseconds.
+      required: [count, p50_ms, p95_ms, p99_ms, max_ms, mean_ms]
+      properties:
+        count:
+          type: integer
+        p50_ms:
+          type: integer
+        p95_ms:
+          type: integer
+        p99_ms:
+          type: integer
+        max_ms:
+          type: integer
+        mean_ms:
+          type: integer
+      additionalProperties: false
+
+    Memory:
+      type: object
+      description: Process memory usage, where available.
+      required: [rss_bytes, peak_rss_bytes, source, note]
+      properties:
+        rss_bytes:
+          type: [integer, "null"]
+        peak_rss_bytes:
+          type: [integer, "null"]
+        source:
+          type: string
+        note:
+          type: string
+      additionalProperties: false
+
+    State:
+      type: object
+      required:
+        - connected
+        - guild_id
+        - guild_name
+        - channel_id
+        - channel_name
+        - bot_user_id
+        - uptime_secs
+        - started_unix_ms
+        - session_started_ms
+        - reconnects
+        - failovers
+        - active_tracks
+        - active_clients
+        - max_tracks
+        - max_clients
+        - tracks_rejected
+        - drops
+        - latency
+        - memory
+      properties:
+        connected:
+          type: boolean
+        guild_id:
+          type: [string, "null"]
+        guild_name:
+          type: [string, "null"]
+        channel_id:
+          type: [string, "null"]
+        channel_name:
+          type: [string, "null"]
+        bot_user_id:
+          type: [string, "null"]
+        uptime_secs:
+          type: integer
+        started_unix_ms:
+          type: integer
+        session_started_ms:
+          type: [integer, "null"]
+        reconnects:
+          type: integer
+        failovers:
+          type: integer
+        active_tracks:
+          type: integer
+        active_clients:
+          type: integer
+        max_tracks:
+          type: integer
+        max_clients:
+          type: integer
+        tracks_rejected:
+          type: integer
+        drops:
+          $ref: "#/components/schemas/Drops"
+        latency:
+          $ref: "#/components/schemas/Latency"
+        memory:
+          $ref: "#/components/schemas/Memory"
+      additionalProperties: false
+
+    TrackView:
+      type: object
+      description: Metadata for a single per-speaker Opus track.
+      required:
+        - track_id
+        - user_id
+        - username
+        - global_name
+        - guild_nick
+        - display_name
+        - ssrc
+        - epoch
+        - speaking
+        - started_at_ms
+        - last_packet_at_ms
+        - codec
+        - sample_rate
+        - channels
+        - stream_url
+      properties:
+        track_id:
+          type: string
+        user_id:
+          type: [string, "null"]
+        username:
+          type: [string, "null"]
+        global_name:
+          type: [string, "null"]
+        guild_nick:
+          type: [string, "null"]
+        display_name:
+          type: string
+        ssrc:
+          type: integer
+        epoch:
+          type: integer
+        speaking:
+          type: boolean
+        started_at_ms:
+          type: integer
+        last_packet_at_ms:
+          type: integer
+        codec:
+          type: string
+          examples:
+            - opus
+        sample_rate:
+          type: integer
+          examples:
+            - 48000
+        channels:
+          type: integer
+          examples:
+            - 1
+        stream_url:
+          type: string
+      additionalProperties: false
+
+    TrackList:
+      type: object
+      required: [tracks]
+      properties:
+        tracks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrackView"
+      additionalProperties: false
+
+    Error:
+      type: object
+      description: Unified error envelope.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message]
+          properties:
+            status:
+              type: integer
+            code:
+              type: string
+            message:
+              type: string
+          additionalProperties: false
+      additionalProperties: false

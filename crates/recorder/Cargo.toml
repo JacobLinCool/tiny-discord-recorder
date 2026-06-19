@@ -1,0 +1,34 @@
+[package]
+name = "recorder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "recorder"
+path = "src/main.rs"
+
+[features]
+default = []
+# Enable the real Discord transport (TLS/WebSocket/UDP). Off by default so the
+# service builds and the test suite runs without network credentials.
+live = ["discord-voice/live"]
+
+[dependencies]
+recorder-core = { workspace = true }
+ogg-opus = { workspace = true }
+rtp = { workspace = true }
+discord-voice = { workspace = true }
+http-stream = { workspace = true }
+tokio = { workspace = true, features = ["rt", "net", "io-util", "macros", "time", "sync", "signal"] }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["fmt", "ansi"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "net", "io-util", "macros", "time", "sync", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"

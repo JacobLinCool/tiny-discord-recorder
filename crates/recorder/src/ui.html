@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark light" />
+<title>Tiny Discord Recorder</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#272b35; --fg:#e6e8ee; --mut:#9aa3b2; --acc:#5b8cff; --ok:#3ecf8e; --warn:#e6b450; --err:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .sub { color:var(--mut); font-size:12px; }
+  main { max-width:1000px; margin:0 auto; padding:20px; display:grid; gap:16px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .panel h2 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); font-weight:600; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  label { color:var(--mut); font-size:12px; display:block; margin-bottom:4px; }
+  input { background:#0c0e13; border:1px solid var(--line); color:var(--fg); border-radius:7px; padding:8px 10px; font:inherit; min-width:0; }
+  input:focus { outline:none; border-color:var(--acc); }
+  .field { flex:1 1 160px; }
+  button { background:#222734; color:var(--fg); border:1px solid var(--line); border-radius:7px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.danger:hover { border-color:var(--err); color:var(--err); }
+  button:disabled { opacity:.5; cursor:default; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px 18px; }
+  .stat .k { color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .stat .v { font-size:15px; font-variant-numeric:tabular-nums; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.on { background:rgba(62,207,142,.15); color:var(--ok); }
+  .pill.off { background:rgba(255,107,107,.13); color:var(--err); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:13px; }
+  th { color:var(--mut); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  tr:last-child td { border-bottom:none; }
+  td.name { font-weight:600; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:#444a57; vertical-align:middle; }
+  .dot.live { background:var(--ok); box-shadow:0 0 0 3px rgba(62,207,142,.18); }
+  .muted { color:var(--mut); }
+  .audio-wrap { margin-top:12px; }
+  audio { width:100%; }
+  #log { font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--mut); white-space:pre-wrap; word-break:break-word; max-height:120px; overflow:auto; }
+  #log .err { color:var(--err); }
+  #log .ok { color:var(--ok); }
+  .hint { color:var(--mut); font-size:12px; margin-top:6px; }
+  a { color:var(--acc); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tiny Discord Recorder</h1>
+  <span class="sub">per-speaker Ogg/Opus control panel</span>
+  <span id="conn" class="pill off" style="margin-left:auto">disconnected</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Connection</h2>
+    <div class="row">
+      <div class="field"><label for="token">API token (Bearer)</label><input id="token" type="password" placeholder="RECORDER_API_TOKEN" autocomplete="off" /></div>
+      <div style="align-self:flex-end"><button id="save">Save</button></div>
+    </div>
+    <div class="hint">The token is kept only in this browser (localStorage) and sent as <code>Authorization: Bearer</code>. Audio playback appends it as a <code>?token=</code> query parameter because <code>&lt;audio&gt;</code> cannot send headers.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Session</h2>
+    <div class="row">
+      <div class="field"><label for="guild">guild_id</label><input id="guild" inputmode="numeric" placeholder="000000000000000000" /></div>
+      <div class="field"><label for="channel">channel_id</label><input id="channel" inputmode="numeric" placeholder="000000000000000000" /></div>
+      <div style="align-self:flex-end" class="row">
+        <button id="join" class="primary">Join</button>
+        <button id="leave" class="danger">Leave</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>State</h2>
+    <div id="state" class="grid2"><span class="muted">—</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>Tracks <span id="tcount" class="muted"></span></h2>
+    <table>
+      <thead><tr><th>#</th><th>Speaker</th><th>SSRC</th><th>Epoch</th><th>Last pkt</th><th></th></tr></thead>
+      <tbody id="tracks"><tr><td colspan="6" class="muted">no tracks</td></tr></tbody>
+    </table>
+    <div class="audio-wrap">
+      <div class="row" style="justify-content:space-between; align-items:center">
+        <label id="nowplaying" class="muted">Not playing</label>
+        <div class="row" style="align-items:center">
+          <span id="bufstat" class="muted" style="font-size:12px"></span>
+          <button id="stop">Stop</button>
+          <span class="muted" style="font-size:12px">vol</span>
+          <input id="vol" type="range" min="0" max="100" value="100" style="width:110px" />
+        </div>
+      </div>
+      <audio id="audio" controls style="display:none; width:100%; margin-top:8px"></audio>
+      <div class="hint" id="playhint">A track is silent until the speaker talks. Playback uses a small (~150 ms) jitter buffer and drops to stay near live.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const store = window.localStorage;
+let timer = null;
+
+function getToken() { return $("token").value.trim(); }
+
+function log(msg, cls) {
+  const el = $("log");
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  const t = new Date().toLocaleTimeString();
+  line.textContent = `[${t}] ${msg}`;
+  el.prepend(line);
+  while (el.childElementCount > 60) el.lastElementChild.remove();
+}
+
+async function api(method, path, body) {
+  const token = getToken();
+  if (!token) throw new Error("set the API token first");
+  const opts = { method, headers: { "Authorization": "Bearer " + token } };
+  if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const res = await fetch(path, opts);
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON */ }
+  if (!res.ok) {
+    const m = (data && data.error && data.error.message) || res.statusText;
+    throw new Error(`${res.status} ${m}`);
+  }
+  return data;
+}
+
+function fmtBytes(b) {
+  if (b == null) return "—";
+  return (b / 1048576).toFixed(2) + " MiB";
+}
+function fmtDur(s) {
+  if (s == null) return "—";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (h ? h + "h " : "") + (m ? m + "m " : "") + sec + "s";
+}
+function stat(k, v) { return `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`; }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+
+function renderState(s) {
+  const connected = !!(s && s.connected);
+  const conn = $("conn");
+  conn.className = "pill " + (connected ? "on" : "off");
+  conn.textContent = connected ? "connected" : "disconnected";
+  if (!s) { $("state").innerHTML = '<span class="muted">—</span>'; return; }
+  const lat = s.latency || {};
+  const mem = s.memory || {};
+  const guild = s.guild_name ? `${esc(s.guild_name)} (${s.guild_id})` : (s.guild_id || "—");
+  const chan = s.channel_name ? `${esc(s.channel_name)} (${s.channel_id})` : (s.channel_id || "—");
+  const drops = s.drops ? Object.values(s.drops).reduce((a, b) => a + (typeof b === "number" ? b : 0), 0) : 0;
+  $("state").innerHTML = [
+    stat("guild", guild),
+    stat("channel", chan),
+    stat("uptime", fmtDur(s.uptime_secs)),
+    stat("reconnects", s.reconnects ?? 0),
+    stat("tracks", `${s.active_tracks ?? 0} / ${s.max_tracks ?? "?"}`),
+    stat("clients", `${s.active_clients ?? 0} / ${s.max_clients ?? "?"}`),
+    stat("drops", drops),
+    stat("rejected", s.tracks_rejected ?? 0),
+    stat("latency p50/p95/p99", `${lat.p50_ms ?? "—"}/${lat.p95_ms ?? "—"}/${lat.p99_ms ?? "—"} ms`),
+    stat("RSS / peak", `${fmtBytes(mem.rss_bytes)} / ${fmtBytes(mem.peak_rss_bytes)}`),
+  ].join("");
+}
+
+function renderTracks(list, serverNowMs) {
+  const tbody = $("tracks");
+  $("tcount").textContent = list && list.length ? `(${list.length})` : "";
+  if (!list || !list.length) { tbody.innerHTML = '<tr><td colspan="6" class="muted">no tracks</td></tr>'; return; }
+  // last_packet_at_ms is the server's monotonic ms since start — compare it to
+  // the server clock (uptime), NOT the browser wall clock.
+  tbody.innerHTML = list.map((t) => {
+    const age = (serverNowMs != null && t.last_packet_at_ms) ? Math.max(0, serverNowMs - t.last_packet_at_ms) : null;
+    const live = age != null && age < 1500;
+    const lastTxt = age == null ? "—" : (age < 1000 ? "now" : Math.round(age / 1000) + "s ago");
+    return `<tr>
+      <td>${esc(t.track_id)}</td>
+      <td class="name"><span class="dot ${live ? "live" : ""}"></span>${esc(t.display_name || ("ssrc:" + t.ssrc))}</td>
+      <td>${t.ssrc}</td>
+      <td>${t.epoch}</td>
+      <td class="muted">${lastTxt}</td>
+      <td><button data-play="${esc(t.track_id)}" data-name="${esc(t.display_name || ("ssrc:" + t.ssrc))}">Play</button></td>
+    </tr>`;
+  }).join("");
+  tbody.querySelectorAll("button[data-play]").forEach((b) => b.addEventListener("click", () => play(b.dataset.play, b.dataset.name)));
+}
+
+// ---- Low-latency playback (WebCodecs + AudioWorklet) ----------------------
+// The stream is a continuous Ogg/Opus bytestream. We demux Ogg pages, decode
+// Opus with WebCodecs AudioDecoder, and feed PCM to an AudioWorklet ring buffer
+// that keeps a small jitter buffer and drops to stay near the live edge — far
+// lower latency and more robust than an <audio> element.
+
+function supportsWebCodecs() {
+  // Use `in` to test for audioWorklet — reading the getter on the prototype
+  // (rather than an instance) throws "Illegal invocation".
+  return typeof window.AudioDecoder === "function" &&
+    typeof window.AudioContext === "function" &&
+    typeof window.AudioWorkletNode === "function" &&
+    typeof window.EncodedAudioChunk === "function" &&
+    "audioWorklet" in window.AudioContext.prototype;
+}
+
+const WORKLET_CODE = `
+class PCMPlayer extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.q = []; this.qlen = 0; this.readOff = 0;
+    this.target = Math.floor(0.15 * sampleRate); // ~150 ms before we start
+    this.cap = Math.floor(0.45 * sampleRate);     // drop above ~450 ms
+    this.started = false;
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (d && d.cmd === "flush") { this.q = []; this.qlen = 0; this.readOff = 0; this.started = false; return; }
+      this.q.push(d); this.qlen += d.length;
+      // Latency cap: drop oldest whole chunks until back under cap.
+      while (this.qlen - this.readOff > this.cap && this.q.length > 1) {
+        const h = this.q.shift(); this.qlen -= h.length; this.readOff = 0;
+      }
+    };
+  }
+  process(_inputs, outputs) {
+    const out = outputs[0][0];
+    if (!out) return true;
+    if (!this.started) {
+      if (this.qlen - this.readOff >= this.target) this.started = true;
+      else { out.fill(0); return true; }
+    }
+    for (let i = 0; i < out.length; i++) {
+      if (this.q.length === 0) { out[i] = 0; this.started = false; continue; }
+      const h = this.q[0];
+      out[i] = h[this.readOff++];
+      if (this.readOff >= h.length) { this.qlen -= h.length; this.q.shift(); this.readOff = 0; }
+    }
+    // Report buffered ms occasionally.
+    if ((currentFrame % 4800) < 128) this.port.postMessage({ bufMs: Math.round((this.qlen - this.readOff) / sampleRate * 1000) });
+    return true;
+  }
+}
+registerProcessor("pcm-player", PCMPlayer);
+`;
+let _workletUrl = null;
+function workletUrl() {
+  if (!_workletUrl) _workletUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: "application/javascript" }));
+  return _workletUrl;
+}
+
+function concatU8(list) {
+  let n = 0; for (const a of list) n += a.length;
+  const o = new Uint8Array(n); let p = 0;
+  for (const a of list) { o.set(a, p); p += a.length; }
+  return o;
+}
+function magic8(p) {
+  return p.length >= 8 ? String.fromCharCode(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]) : "";
+}
+
+// Minimal streaming Ogg demuxer: emits each reassembled packet via onPacket.
+class OggDemux {
+  constructor(onPacket) { this.onPacket = onPacket; this.buf = new Uint8Array(0); this.partial = null; }
+  push(chunk) {
+    const merged = new Uint8Array(this.buf.length + chunk.length);
+    merged.set(this.buf, 0); merged.set(chunk, this.buf.length);
+    this.buf = merged;
+    let off = 0;
+    while (true) {
+      if (this.buf.length - off < 27) break;
+      if (!(this.buf[off] === 0x4F && this.buf[off + 1] === 0x67 && this.buf[off + 2] === 0x67 && this.buf[off + 3] === 0x53)) { off++; continue; }
+      const segCount = this.buf[off + 26];
+      const headerLen = 27 + segCount;
+      if (this.buf.length - off < headerLen) break;
+      let dataLen = 0;
+      for (let i = 0; i < segCount; i++) dataLen += this.buf[off + 27 + i];
+      const pageLen = headerLen + dataLen;
+      if (this.buf.length - off < pageLen) break;
+      const headerType = this.buf[off + 5];
+      let p = off + headerLen;
+      let cur = this.partial || [];
+      for (let i = 0; i < segCount; i++) {
+        const lv = this.buf[off + 27 + i];
+        cur.push(this.buf.subarray(p, p + lv)); p += lv;
+        if (lv < 255) { this.onPacket(concatU8(cur), (headerType & 0x02) !== 0); cur = []; }
+      }
+      const lastLacing = segCount > 0 ? this.buf[off + 27 + segCount - 1] : 0;
+      this.partial = lastLacing === 255 ? cur : null;
+      off += pageLen;
+    }
+    this.buf = this.buf.subarray(off);
+  }
+}
+
+let player = null;
+function currentVolume() { return Math.max(0, Math.min(1, ($("vol").value || 100) / 100)); }
+
+function stopPlayer() {
+  if (!player) return;
+  const p = player; player = null;
+  try { p.ctrl.abort(); } catch {}
+  try { if (p.decoder && p.decoder.state !== "closed") p.decoder.close(); } catch {}
+  try { p.node && p.node.port.postMessage({ cmd: "flush" }); } catch {}
+  try { p.ctx && p.ctx.close(); } catch {}
+  const a = $("audio"); a.pause(); a.removeAttribute("src"); a.load(); a.style.display = "none";
+  $("nowplaying").textContent = "Not playing";
+  $("bufstat").textContent = "";
+}
+
+async function play(trackId, name) {
+  const token = getToken();
+  if (!token) { log("set the API token first", "err"); return; }
+  stopPlayer();
+  if (!supportsWebCodecs()) { playFallback(trackId, name); return; }
+  try {
+    await startWebCodecsPlayer(trackId, name, token);
+  } catch (e) {
+    log("WebCodecs unavailable (" + e.message + "); falling back to <audio>", "err");
+    playFallback(trackId, name);
+  }
+}
+
+async function startWebCodecsPlayer(trackId, name, token) {
+  const ctx = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+  await ctx.audioWorklet.addModule(workletUrl());
+  const node = new AudioWorkletNode(ctx, "pcm-player", { outputChannelCount: [1] });
+  const gain = ctx.createGain();
+  gain.gain.value = currentVolume();
+  node.connect(gain).connect(ctx.destination);
+  node.port.onmessage = (e) => { if (e.data && typeof e.data.bufMs === "number") $("bufstat").textContent = "buffer " + e.data.bufMs + " ms"; };
+  await ctx.resume();
+
+  const ctrl = new AbortController();
+  let tsUs = 0, opusHead = null, errTimes = [];
+  const onAudioData = (data) => {
+    try {
+      const buf = new Float32Array(data.numberOfFrames);
+      try { data.copyTo(buf, { planeIndex: 0, format: "f32-planar" }); }
+      catch { data.copyTo(buf, { planeIndex: 0 }); }
+      node.port.postMessage(buf, [buf.buffer]);
+    } finally { data.close(); }
+  };
+  // A single bad/edge packet closes the WebCodecs decoder permanently, so on an
+  // error we rebuild it from the cached OpusHead and skip the offending packet.
+  // Playback (worklet + context) keeps running across the reset.
+  const buildDecoder = () => {
+    const dec = new AudioDecoder({
+      output: onAudioData,
+      error: (e) => {
+        if (!player || player.ctrl !== ctrl) return;
+        const now = performance.now();
+        errTimes = errTimes.filter((t) => now - t < 3000);
+        errTimes.push(now);
+        if (errTimes.length > 8) { log("too many decode errors; stopping", "err"); stopPlayer(); return; }
+        if (opusHead) {
+          const d = buildDecoder();
+          try {
+            d.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: opusHead[9] || 1, description: opusHead });
+            player.decoder = d;
+            log("decoder recovered (skipped a bad packet)");
+          } catch (err) { log("decoder reconfigure failed: " + err.message, "err"); }
+        }
+      },
+    });
+    return dec;
+  };
+  player = { ctx, node, gain, decoder: buildDecoder(), ctrl };
+
+  const onPacket = (pkt) => {
+    const m = magic8(pkt);
+    if (m === "OpusHead") {
+      opusHead = pkt;
+      player.decoder.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: pkt[9] || 1, description: pkt });
+      tsUs = 0;
+      return;
+    }
+    if (m === "OpusTags") return;
+    const dec = player.decoder;
+    if (!dec || dec.state !== "configured") return;
+    try { dec.decode(new EncodedAudioChunk({ type: "key", timestamp: tsUs, data: pkt })); }
+    catch { /* decoder closing/unconfigured; error handler rebuilds it */ }
+    tsUs += 20000; // Discord voice = 20 ms/packet
+  };
+
+  const res = await fetch(`/v1/tracks/${encodeURIComponent(trackId)}/stream?token=${encodeURIComponent(token)}`, { signal: ctrl.signal });
+  if (!res.ok || !res.body) { stopPlayer(); log("stream failed: " + res.status, "err"); return; }
+  $("nowplaying").textContent = `Playing track ${trackId} — ${name}`;
+  log(`streaming track ${trackId} (WebCodecs, low-latency)`);
+  const reader = res.body.getReader();
+  const demux = new OggDemux(onPacket);
+  try {
+    while (player && player.ctrl === ctrl) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      demux.push(value);
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") log("stream ended: " + e.message);
+  }
+  if (player && player.ctrl === ctrl) { log("stream closed by server"); }
+}
+
+function playFallback(trackId, name) {
+  const audio = $("audio");
+  audio.style.display = "block";
+  audio.src = `/v1/tracks/${encodeURIComponent(trackId)}/stream?token=${encodeURIComponent(getToken())}`;
+  audio.play().catch((e) => log("play failed: " + e.message, "err"));
+  player = { fallback: true, ctrl: { abort() {} } };
+  $("nowplaying").textContent = `Playing track ${trackId} — ${name} (fallback <audio>)`;
+  log(`streaming track ${trackId} (<audio> fallback)`);
+}
+
+async function refresh() {
+  if (!getToken()) { renderState(null); return; }
+  try {
+    const [s, t] = await Promise.all([api("GET", "/v1/state"), api("GET", "/v1/tracks")]);
+    renderState(s);
+    const serverNowMs = (s && typeof s.uptime_secs === "number") ? s.uptime_secs * 1000 : null;
+    renderTracks(t && t.tracks, serverNowMs);
+  } catch (e) {
+    renderState(null);
+    // Only log auth/connection errors once-ish to avoid spamming.
+    if (!refresh._last || refresh._last !== e.message) { log(e.message, "err"); refresh._last = e.message; }
+  }
+}
+
+$("save").addEventListener("click", () => {
+  store.setItem("token", getToken());
+  store.setItem("guild", $("guild").value.trim());
+  store.setItem("channel", $("channel").value.trim());
+  log("saved", "ok");
+  refresh();
+});
+
+$("join").addEventListener("click", async () => {
+  try {
+    const r = await api("POST", "/v1/join", { guild_id: $("guild").value.trim(), channel_id: $("channel").value.trim() });
+    log(r && r.already ? "already in this channel" : "joined", "ok");
+    refresh();
+  } catch (e) { log(e.message, "err"); }
+});
+
+$("leave").addEventListener("click", async () => {
+  try { await api("DELETE", "/v1/leave"); log("left", "ok"); refresh(); }
+  catch (e) { log(e.message, "err"); }
+});
+
+$("stop").addEventListener("click", () => { stopPlayer(); log("stopped playback"); });
+$("vol").addEventListener("input", () => {
+  if (player && player.gain) player.gain.gain.value = currentVolume();
+  const a = $("audio"); if (a) a.volume = currentVolume();
+});
+
+// Restore saved values and start polling.
+$("token").value = store.getItem("token") || "";
+$("guild").value = store.getItem("guild") || "";
+$("channel").value = store.getItem("channel") || "";
+refresh();
+timer = setInterval(refresh, 1000);
+log("ready");
+</script>
+</body>
+</html>

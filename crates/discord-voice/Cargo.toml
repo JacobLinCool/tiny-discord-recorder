@@ -1,0 +1,66 @@
+[package]
+name = "discord-voice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# Pure protocol + crypto modules are always built and tested. The live
+# TLS/WebSocket/UDP transport is gated because it can only be verified against
+# real Discord servers; the binary enables it for production use.
+default = []
+live = ["dep:tokio-rustls", "dep:rustls", "dep:webpki-roots", "dep:sha1", "dep:rand", "dep:davey", "tokio/io-util", "tokio/macros"]
+
+[dependencies]
+recorder-core = { workspace = true }
+rtp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }
+tracing = { workspace = true }
+
+# Pure-Rust AEAD for Discord voice (musl-friendly, no_std-capable, small).
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+
+# DAVE end-to-end encryption (MLS via openmls) — live only. This is the real,
+# Discord-interoperable implementation used by Songbird; it pulls openmls, which
+# is why the live+DAVE build targets 5 MiB rather than the synthetic build's 3.
+davey = { version = "0.1.2", optional = true }
+
+# Live transport only.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki-roots = { version = "0.26", optional = true }
+sha1 = { version = "0.10", default-features = false, optional = true }
+rand = { version = "0.8", default-features = false, features = ["std", "std_rng"], optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
+tracing-subscriber = { workspace = true, features = ["fmt"] }
+ogg-opus = { workspace = true }
+# Same versions davey uses, so the MLS types unify into one openmls instance.
+openmls = "0.8.1"
+openmls_basic_credential = "0.5.0"
+openmls_rust_crypto = "0.5.1"
+
+# Live DAVE verification tool: connects to real Discord, joins a voice channel,
+# advertises DAVE v1, and logs the MLS group-join lifecycle. Run with creds in
+# the environment (see scripts/dave-check.sh).
+[[example]]
+name = "dave_check"
+required-features = ["live"]
+
+# Memory simulation of an N-member DAVE MLS group (the per-speaker scaling cost).
+[[example]]
+name = "dave_group_mem"
+required-features = ["live"]
+
+# List a guild's voice channels and current member counts (discovery only).
+[[example]]
+name = "list_channels"
+required-features = ["live"]
+
+[lints.rust]
+unsafe_code = "forbid"

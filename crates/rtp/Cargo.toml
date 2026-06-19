@@ -1,0 +1,12 @@
+[package]
+name = "rtp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Pure parser, no deps: must be auditable for the memory budget.
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"

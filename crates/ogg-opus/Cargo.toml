@@ -1,0 +1,14 @@
+[package]
+name = "ogg-opus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Dependency-free on purpose: this is a pure, allocation-bounded muxer that we
+# must be able to reason about byte-for-byte for the memory budget and for the
+# Ogg-validity tests. No `crc`/`ogg` crates so the CRC and lacing are auditable.
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"

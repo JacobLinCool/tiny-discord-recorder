@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ogg-opus",
+    "crates/rtp",
+    "crates/recorder-core",
+    "crates/discord-voice",
+    "crates/http-stream",
+    "crates/recorder",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+authors = ["JacobLinCool"]
+repository = "https://github.com/JacobLinCool/tiny-discord-recorder"
+
+[workspace.dependencies]
+# Internal crates
+ogg-opus = { path = "crates/ogg-opus" }
+rtp = { path = "crates/rtp" }
+recorder-core = { path = "crates/recorder-core" }
+discord-voice = { path = "crates/discord-voice" }
+http-stream = { path = "crates/http-stream" }
+
+# External (kept deliberately minimal; see docs/MEMORY_BUDGET.md)
+tokio = { version = "1", default-features = false }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+tracing = { version = "0.1", default-features = false }
+tracing-subscriber = { version = "0.3", default-features = false }
+
+# --- Profiles -------------------------------------------------------------
+# The release profile is the one used for the Linux 3 MiB acceptance build.
+# See docs/MEMORY_BUDGET.md and scripts/bench-linux.sh.
+[profile.release]
+opt-level = "z"     # optimise for size; smaller .text -> fewer resident code pages
+lto = "fat"         # whole-program LTO so dead code across crates is dropped
+codegen-units = 1   # maximise cross-module inlining/dead-code elimination
+panic = "abort"     # no unwinding tables, no landing pads -> smaller binary
+strip = true        # strip symbols from the final binary
+overflow-checks = false
+
+# A profile used only for local memory regression diagnostics on macOS where
+# we want symbols for `vmmap`/`leaks`. Never used for the Linux gate.
+[profile.release-dbg]
+inherits = "release"
+strip = false
+debug = 1
