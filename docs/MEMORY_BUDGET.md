@@ -116,6 +116,20 @@ DAVE end-to-end encryption layers MLS (RFC 9420) on top of the transport AEAD, a
 
 **Verified end-to-end against real Discord:** with a real human speaking in the channel, `scripts/dave-check.sh` completed the gateway v10 → voice v8 handshake, joined the MLS group (`group ready=true members=[bot, human]`), transport-decrypted the `_rtpsize` AEAD, detected the `0xFAFA` marker, and decrypted the human's voice to plain Opus (1600+ packets in one ~40 s run; the captured `.ogg` plays back as the speaker's voice). A lone bot negotiates the DAVE version but forms no group (it needs a second DAVE participant).
 
+## CPU usage
+
+RAM is the binding constraint, not CPU — there is no transcoding, no mixing, and the service runs on a single Tokio current-thread runtime, so it can use at most one core. Measured under the **synthetic** build (full data plane: ingest → epoch registry → per-client Ogg mux → fan-out → chunked HTTP), `MAX_TRACKS` = 64, on the Linux x86_64 musl target (GCP, 4 vCPU), CPU time read from `/proc/<pid>/stat` (`utime` + `stime`) over a 15 s window. `100%` = one full core.
+
+| Load (64 tracks @ 50 packets/s each) | CPU |
+|---|---|
+| ingest only (0 streaming clients) | **0.20%** of one core |
+| 16 streaming clients | **0.80%** |
+| 64 streaming clients (full default cap) | **2.5%** |
+
+The data plane is effectively free: ~3,200 ingested packets/s plus 3,200 muxed-and-written Ogg pages/s cost ~7–8 µs of CPU per packet, scaling linearly at ~0.035% of a core per streaming client. (Apple Silicon is ~8× faster per core — the same load measures ~0.3% on an M-series Mac; the GCP vCPU figures above are the conservative ones.)
+
+The **live + DAVE** build adds two per-packet decrypts the synthetic build omits: the `_rtpsize` AES-256-GCM transport layer and the DAVE AES-128-GCM MLS layer. Both use AES-NI hardware acceleration (~sub-µs/packet), so even at the theoretical 64-simultaneous-speaker ceiling the added cost is a fraction of a percent on top of the data-plane figures — well under one core. This crypto delta is an estimate (a representative live measurement needs many real speakers) and is not separately gated; CPU has ample headroom regardless.
+
 ## Measurement methodology
 
-All figures are whole-process peak RSS under realistic load — never heap-only accounting, relaxed load, or excluded shared pages. The gates report idle and connected peaks, the dominant consumers (binary code pages, musl allocator, rustls TLS, and the openmls ratchet tree), and how the footprint scales with channel population, with the final verdict coming from `bench-linux-live.sh` on the target.
+All RAM figures are whole-process peak RSS under realistic load — never heap-only accounting, relaxed load, or excluded shared pages. The gates report idle and connected peaks, the dominant consumers (binary code pages, musl allocator, rustls TLS, and the openmls ratchet tree), and how the footprint scales with channel population, with the final verdict coming from `bench-linux-live.sh` on the target. CPU is read from the kernel's own `/proc/<pid>/stat` accounting over a fixed window.

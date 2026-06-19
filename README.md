@@ -236,6 +236,8 @@ Correct interop depends on matching several exact Discord behaviours (all handle
 
 The component footprints above are measured (Linux musl `VmHWM`, with macOS `vmmap` as contrast); the cgroup gate's pass/fail verdict comes from `scripts/bench-linux.sh` (synthetic) and `scripts/bench-linux-live.sh` (live+DAVE, real Discord, a populated channel) run on the target.
 
+**CPU:** not a constraint — single-threaded, no transcoding. Under full synthetic load (64 tracks + 64 streaming clients) on the Linux x86_64 musl target, the data plane uses **~2.5% of one core** (0.2% at ingest only, scaling ~linearly per client); the live build's per-packet AES-NI decrypts (transport `_rtpsize` + DAVE MLS) add a small estimated fraction on top. See `docs/MEMORY_BUDGET.md`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
